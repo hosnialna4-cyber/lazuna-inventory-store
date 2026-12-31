@@ -174,10 +174,20 @@
 
         <!-- LINE CHART -->
         <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5 space-y-3">
-          <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 class="font-bold text-slate-800 text-sm sm:text-base">Grafik Line Dinamis: Stock Out, Stock Opname &amp; Stock In</h3>
               <p class="text-[11px] text-slate-500">Sumbu X: Tanggal Transaksi dalam satu bulan berjalan • Item aktif: <b id="chartItemTitle">AYAM POTONG</b></p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <label for="chartDataFilter" class="text-[11px] font-bold text-slate-600 whitespace-nowrap">Tampilkan Data:</label>
+              <select id="chartDataFilter" onchange="renderDashboard()"
+                class="rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-semibold bg-white outline-none focus:ring-2 focus:ring-red-500">
+                <option value="ALL">Semua (Stock Out, Opname &amp; In)</option>
+                <option value="OUT">Stock Out</option>
+                <option value="OPNAME">Stock Opname</option>
+                <option value="IN">Stock In</option>
+              </select>
             </div>
           </div>
           <div class="relative w-full h-[300px] sm:h-[340px]">
@@ -306,10 +316,41 @@
           <input id="editRekapSo" type="number" step="any" min="0" placeholder="Kosongkan jika belum Stock Opname"
             class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold outline-none focus:ring-2 focus:ring-blue-500" />
         </div>
-        <p class="text-[11px] text-slate-400">Perubahan akan langsung memperbarui tampilan Rekap, Dashboard, dan dikirim ke Google Sheet.</p>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Note / Alasan Edit <span class="text-red-500">*</span></label>
+          <textarea id="editRekapNote" required rows="2" placeholder="Wajib isi alasan edit data..."
+            class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium outline-none focus:ring-2 focus:ring-blue-500 resize-none"></textarea>
+        </div>
+        <p class="text-[11px] text-slate-400">Perubahan &amp; note akan langsung memperbarui tampilan Rekap, Dashboard, dan dikirim ke Google Sheet.</p>
         <div class="flex gap-2 justify-end pt-2">
           <button type="button" onclick="closeEditRekapModal()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700">Batal</button>
           <button type="submit" class="px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white">Simpan Perubahan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL HAPUS REKAP ITEM (NOTE WAJIB) -->
+  <div id="deleteRekapModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-5 space-y-4">
+      <div class="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
+        <div>
+          <h3 class="font-bold text-red-700 text-base">Hapus Data Inventory</h3>
+          <p class="text-xs text-slate-500 mt-0.5"><span id="deleteRekapItemName" class="font-bold text-slate-700">-</span> • Tanggal: <span id="deleteRekapDateLabel" class="font-semibold">-</span></p>
+        </div>
+        <button type="button" onclick="closeDeleteRekapModal()" class="text-slate-400 hover:text-slate-700 font-bold text-lg leading-none">&times;</button>
+      </div>
+      <form onsubmit="confirmDeleteRekapModal(event)" class="space-y-3">
+        <input type="hidden" id="deleteRekapItemNo" />
+        <p class="text-xs text-slate-600">Data <b>Stock In</b> dan <b>Stock Opname</b> untuk item ini pada tanggal tersebut akan dihapus dari aplikasi dan Google Sheet.</p>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Note / Alasan Hapus <span class="text-red-500">*</span></label>
+          <textarea id="deleteRekapNote" required rows="2" placeholder="Wajib isi alasan penghapusan data..."
+            class="w-full rounded-xl border border-red-300 px-3 py-2 text-xs font-medium outline-none focus:ring-2 focus:ring-red-500 resize-none"></textarea>
+        </div>
+        <div class="flex gap-2 justify-end pt-2">
+          <button type="button" onclick="closeDeleteRekapModal()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700">Batal</button>
+          <button type="submit" class="px-4 py-2 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-700 text-white">Hapus Data</button>
         </div>
       </form>
     </div>
@@ -873,17 +914,26 @@
         monthIn.push(getStockIn(ds, item.no, sf));
       }
 
+      const chartFilterEl = document.getElementById('chartDataFilter');
+      const chartFilter = chartFilterEl ? chartFilterEl.value : 'ALL';
+      const allDatasets = [];
+      if (chartFilter === 'ALL' || chartFilter === 'OUT') {
+        allDatasets.push({ label: 'Stock Out', data: monthOut, borderColor: '#dc2626', backgroundColor: '#dc262620', tension: 0.3, borderWidth: 2.5, pointRadius: 2.5 });
+      }
+      if (chartFilter === 'ALL' || chartFilter === 'OPNAME') {
+        allDatasets.push({ label: 'Stock Opname', data: monthSo, borderColor: '#2563eb', backgroundColor: '#2563eb20', tension: 0.3, borderWidth: 2.5, pointRadius: 2.5 });
+      }
+      if (chartFilter === 'ALL' || chartFilter === 'IN') {
+        allDatasets.push({ label: 'Stock In', data: monthIn, borderColor: '#059669', backgroundColor: '#05966920', tension: 0.3, borderWidth: 2.5, pointRadius: 2.5 });
+      }
+
       const ctx = document.getElementById('inventoryLineChart').getContext('2d');
       if (lineChart) lineChart.destroy();
       lineChart = new Chart(ctx, {
         type: 'line',
         data: {
           labels,
-          datasets: [
-            { label: 'Stock Out', data: monthOut, borderColor: '#dc2626', backgroundColor: '#dc262620', tension: 0.3, borderWidth: 2.5, pointRadius: 2.5 },
-            { label: 'Stock Opname', data: monthSo, borderColor: '#2563eb', backgroundColor: '#2563eb20', tension: 0.3, borderWidth: 2.5, pointRadius: 2.5 },
-            { label: 'Stock In', data: monthIn, borderColor: '#059669', backgroundColor: '#05966920', tension: 0.3, borderWidth: 2.5, pointRadius: 2.5 }
-          ]
+          datasets: allDatasets
         },
         options: {
           responsive: true,
@@ -968,6 +1018,7 @@
       document.querySelectorAll('.editRekapUom').forEach(el => el.textContent = item.uomSo);
       document.getElementById('editRekapIn').value = sinVal !== null ? sinVal : '';
       document.getElementById('editRekapSo').value = soVal !== null ? soVal : '';
+      document.getElementById('editRekapNote').value = '';
       document.getElementById('editRekapModal').classList.remove('hidden');
     }
 
@@ -979,8 +1030,14 @@
       e.preventDefault();
       const tgl = normalizeDateStr(document.getElementById('rekapDate').value);
       const itemNo = Number(document.getElementById('editRekapItemNo').value);
+      const note = (document.getElementById('editRekapNote').value || '').trim();
       const item = ITEMS.find(i => i.no === itemNo);
       if (!item || !tgl) return;
+      if (!note) {
+        showToast('Note / Alasan Edit wajib diisi!', true);
+        document.getElementById('editRekapNote').focus();
+        return;
+      }
 
       const rawIn = document.getElementById('editRekapIn').value;
       const rawSo = document.getElementById('editRekapSo').value;
@@ -992,14 +1049,16 @@
         store: targetStore, tanggal: tgl, tipe: 'STOCK_IN',
         itemNo: item.no, itemNama: item.nama,
         qtyStore: parseFloat(rawIn) || 0, uomStore: item.uomSo, pembagi: item.pembagi,
-        qtyGudang: Number(((parseFloat(rawIn) || 0) / item.pembagi).toFixed(4)), uomGudang: item.uomGudang
+        qtyGudang: Number(((parseFloat(rawIn) || 0) / item.pembagi).toFixed(4)), uomGudang: item.uomGudang,
+        note: note
       } : null;
 
       const entrySo = rawSo !== '' ? {
         store: targetStore, tanggal: tgl, tipe: 'STOCK_OPNAME',
         itemNo: item.no, itemNama: item.nama,
         qtyStore: parseFloat(rawSo) || 0, uomStore: item.uomSo, pembagi: item.pembagi,
-        qtyGudang: Number(((parseFloat(rawSo) || 0) / item.pembagi).toFixed(4)), uomGudang: item.uomGudang
+        qtyGudang: Number(((parseFloat(rawSo) || 0) / item.pembagi).toFixed(4)), uomGudang: item.uomGudang,
+        note: note
       } : null;
 
       // Update cache lokal
@@ -1022,26 +1081,48 @@
           await fetch(SCRIPT_URL, {
             method: 'POST',
             headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify({ action: 'edit_item', store: targetStore, tanggal: tgl, tipe: 'STOCK_IN', itemNo: item.no, entry: entryIn })
+            body: JSON.stringify({ action: 'edit_item', store: targetStore, tanggal: tgl, tipe: 'STOCK_IN', itemNo: item.no, entry: entryIn, note: note })
           });
           await fetch(SCRIPT_URL, {
             method: 'POST',
             headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify({ action: 'edit_item', store: targetStore, tanggal: tgl, tipe: 'STOCK_OPNAME', itemNo: item.no, entry: entrySo })
+            body: JSON.stringify({ action: 'edit_item', store: targetStore, tanggal: tgl, tipe: 'STOCK_OPNAME', itemNo: item.no, entry: entrySo, note: note })
           });
-          showToast(`✅ Perubahan "${item.nama}" berhasil diperbarui di Google Sheet.`);
+          showToast(`✅ Perubahan & note "${item.nama}" berhasil diperbarui di Google Sheet.`);
         } catch (err) {
           showToast('Gagal sync perubahan ke Cloud: ' + err.message, true);
         }
       }
     }
 
-    async function deleteRekapItem(itemNo) {
+    function deleteRekapItem(itemNo) {
       const tgl = normalizeDateStr(document.getElementById('rekapDate').value);
       const item = ITEMS.find(i => i.no === Number(itemNo));
       if (!item || !tgl) return;
 
-      if (!confirm(`Hapus data Stock In & Stock Opname untuk "${item.nama}" pada tanggal ${tgl}?`)) return;
+      document.getElementById('deleteRekapItemNo').value = item.no;
+      document.getElementById('deleteRekapItemName').textContent = `${item.no}. ${item.nama}`;
+      document.getElementById('deleteRekapDateLabel').textContent = tgl;
+      document.getElementById('deleteRekapNote').value = '';
+      document.getElementById('deleteRekapModal').classList.remove('hidden');
+    }
+
+    function closeDeleteRekapModal() {
+      document.getElementById('deleteRekapModal').classList.add('hidden');
+    }
+
+    async function confirmDeleteRekapModal(e) {
+      e.preventDefault();
+      const tgl = normalizeDateStr(document.getElementById('rekapDate').value);
+      const itemNo = Number(document.getElementById('deleteRekapItemNo').value);
+      const note = (document.getElementById('deleteRekapNote').value || '').trim();
+      const item = ITEMS.find(i => i.no === itemNo);
+      if (!item || !tgl) return;
+      if (!note) {
+        showToast('Note / Alasan Hapus wajib diisi!', true);
+        document.getElementById('deleteRekapNote').focus();
+        return;
+      }
 
       const targetStore = currentRole === 'admin'
         ? (getActiveStoreFilter() === 'ALL' ? currentStore : getActiveStoreFilter())
@@ -1054,6 +1135,7 @@
       ));
 
       saveLocalCache();
+      closeDeleteRekapModal();
       renderRekapTable();
       renderInputRows();
       renderDashboard();
@@ -1063,9 +1145,9 @@
           await fetch(SCRIPT_URL, {
             method: 'POST',
             headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify({ action: 'delete_item', store: targetStore, tanggal: tgl, tipe: '', itemNo: Number(itemNo) })
+            body: JSON.stringify({ action: 'delete_item', store: targetStore, tanggal: tgl, tipe: '', itemNo: Number(itemNo), itemNama: item.nama, note: note })
           });
-          showToast(`✅ Data "${item.nama}" pada ${tgl} berhasil dihapus dari Google Sheet.`);
+          showToast(`✅ Data "${item.nama}" dihapus & note tercatat di Google Sheet.`);
         } catch (err) {
           showToast('Gagal menghapus di Cloud: ' + err.message, true);
         }
