@@ -984,41 +984,56 @@
 
       const rawIn = document.getElementById('editRekapIn').value;
       const rawSo = document.getElementById('editRekapSo').value;
-      const targetStore = currentRole === 'admin' ? (getActiveStoreFilter() === 'ALL' ? currentStore : getActiveStoreFilter()) : currentStore;
+      const targetStore = currentRole === 'admin'
+        ? (getActiveStoreFilter() === 'ALL' ? currentStore : getActiveStoreFilter())
+        : currentStore;
 
-      // Update STOCK_IN
-      inventoryData = inventoryData.filter(r => !(normalizeDateStr(r.tanggal) === tgl && String(r.tipe || '').trim().toUpperCase() === 'STOCK_IN' && Number(r.itemNo) === itemNo));
-      if (rawIn !== '') {
-        const qtyStore = parseFloat(rawIn) || 0;
-        inventoryData.push({
-          store: targetStore, tanggal: tgl, tipe: 'STOCK_IN',
-          itemNo: item.no, itemNama: item.nama,
-          qtyStore, uomStore: item.uomSo, pembagi: item.pembagi,
-          qtyGudang: Number((qtyStore / item.pembagi).toFixed(4)), uomGudang: item.uomGudang
-        });
-      }
+      const entryIn = rawIn !== '' ? {
+        store: targetStore, tanggal: tgl, tipe: 'STOCK_IN',
+        itemNo: item.no, itemNama: item.nama,
+        qtyStore: parseFloat(rawIn) || 0, uomStore: item.uomSo, pembagi: item.pembagi,
+        qtyGudang: Number(((parseFloat(rawIn) || 0) / item.pembagi).toFixed(4)), uomGudang: item.uomGudang
+      } : null;
 
-      // Update STOCK_OPNAME
-      inventoryData = inventoryData.filter(r => !(normalizeDateStr(r.tanggal) === tgl && String(r.tipe || '').trim().toUpperCase() === 'STOCK_OPNAME' && Number(r.itemNo) === itemNo));
-      if (rawSo !== '') {
-        const qtyStore = parseFloat(rawSo) || 0;
-        inventoryData.push({
-          store: targetStore, tanggal: tgl, tipe: 'STOCK_OPNAME',
-          itemNo: item.no, itemNama: item.nama,
-          qtyStore, uomStore: item.uomSo, pembagi: item.pembagi,
-          qtyGudang: Number((qtyStore / item.pembagi).toFixed(4)), uomGudang: item.uomGudang
-        });
-      }
+      const entrySo = rawSo !== '' ? {
+        store: targetStore, tanggal: tgl, tipe: 'STOCK_OPNAME',
+        itemNo: item.no, itemNama: item.nama,
+        qtyStore: parseFloat(rawSo) || 0, uomStore: item.uomSo, pembagi: item.pembagi,
+        qtyGudang: Number(((parseFloat(rawSo) || 0) / item.pembagi).toFixed(4)), uomGudang: item.uomGudang
+      } : null;
+
+      // Update cache lokal
+      inventoryData = inventoryData.filter(r => !(
+        normalizeDateStr(r.tanggal) === tgl &&
+        Number(r.itemNo) === itemNo &&
+        (String(r.tipe || '').trim().toUpperCase() === 'STOCK_IN' || String(r.tipe || '').trim().toUpperCase() === 'STOCK_OPNAME')
+      ));
+      if (entryIn) inventoryData.push(entryIn);
+      if (entrySo) inventoryData.push(entrySo);
 
       saveLocalCache();
       closeEditRekapModal();
       renderRekapTable();
       renderInputRows();
       renderDashboard();
-      showToast(`Perubahan "${item.nama}" disimpan.`);
 
-      await syncTypeForDateToCloud(tgl, 'STOCK_IN');
-      await syncTypeForDateToCloud(tgl, 'STOCK_OPNAME');
+      if (SCRIPT_URL) {
+        try {
+          await fetch(SCRIPT_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action: 'edit_item', store: targetStore, tanggal: tgl, tipe: 'STOCK_IN', itemNo: item.no, entry: entryIn })
+          });
+          await fetch(SCRIPT_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action: 'edit_item', store: targetStore, tanggal: tgl, tipe: 'STOCK_OPNAME', itemNo: item.no, entry: entrySo })
+          });
+          showToast(`✅ Perubahan "${item.nama}" berhasil diperbarui di Google Sheet.`);
+        } catch (err) {
+          showToast('Gagal sync perubahan ke Cloud: ' + err.message, true);
+        }
+      }
     }
 
     async function deleteRekapItem(itemNo) {
@@ -1027,6 +1042,10 @@
       if (!item || !tgl) return;
 
       if (!confirm(`Hapus data Stock In & Stock Opname untuk "${item.nama}" pada tanggal ${tgl}?`)) return;
+
+      const targetStore = currentRole === 'admin'
+        ? (getActiveStoreFilter() === 'ALL' ? currentStore : getActiveStoreFilter())
+        : currentStore;
 
       inventoryData = inventoryData.filter(r => !(
         normalizeDateStr(r.tanggal) === tgl &&
@@ -1038,10 +1057,19 @@
       renderRekapTable();
       renderInputRows();
       renderDashboard();
-      showToast(`Data "${item.nama}" pada ${tgl} dihapus.`);
 
-      await syncTypeForDateToCloud(tgl, 'STOCK_IN');
-      await syncTypeForDateToCloud(tgl, 'STOCK_OPNAME');
+      if (SCRIPT_URL) {
+        try {
+          await fetch(SCRIPT_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action: 'delete_item', store: targetStore, tanggal: tgl, tipe: '', itemNo: Number(itemNo) })
+          });
+          showToast(`✅ Data "${item.nama}" pada ${tgl} berhasil dihapus dari Google Sheet.`);
+        } catch (err) {
+          showToast('Gagal menghapus di Cloud: ' + err.message, true);
+        }
+      }
     }
 
     function exportRekapCSV() {
