@@ -443,18 +443,45 @@
       }
       const badge = document.getElementById('cloudStatus');
       try {
-        const year = document.getElementById('dashFrom').value.slice(0, 4) || new Date().getFullYear();
+        const activeDate = document.getElementById('dashFrom').value || document.getElementById('inputDate').value || todayISO();
+        const year = activeDate.slice(0, 4) || String(new Date().getFullYear());
         const storeParam = currentRole === 'admin' ? '' : currentStore;
-        const res = await fetch(`${SCRIPT_URL}?store=${encodeURIComponent(storeParam)}&year=${year}`);
+        const res = await fetch(`${SCRIPT_URL}?store=${encodeURIComponent(storeParam)}&year=${year}&_t=${Date.now()}`, { cache: 'no-store' });
         const json = await res.json();
+
         if (json.status === 'ok' && Array.isArray(json.data)) {
-          inventoryData = json.data;
-          saveLocalCache();
+          // Normalisasi data dari Cloud
+          const cloudData = json.data
+            .filter(r => r && r.itemNo)
+            .map(r => ({
+              ...r,
+              store: String(r.store || '').trim(),
+              tanggal: normalizeDateStr(r.tanggal),
+              tipe: String(r.tipe || '').trim().toUpperCase(),
+              itemNo: Number(r.itemNo),
+              qtyStore: Number(r.qtyStore) || 0,
+              pembagi: Number(r.pembagi) || 1,
+              qtyGudang: Number(r.qtyGudang) || 0
+            }));
+
+          // Gabungkan (Merge) dengan cache lokal agar inputan yang belum masuk Cloud tidak hilang
+          const keyOf = (r) => `${String(r.store || '').trim().toUpperCase()}|${normalizeDateStr(r.tanggal)}|${String(r.tipe || '').trim().toUpperCase()}|${Number(r.itemNo)}`;
+          const mergedMap = new Map();
+          inventoryData.forEach(r => mergedMap.set(keyOf(r), r));
+          cloudData.forEach(r => mergedMap.set(keyOf(r), r));
+
+          if (cloudData.length > 0 || inventoryData.length === 0) {
+            inventoryData = Array.from(mergedMap.values());
+            saveLocalCache();
+          }
+
           badge.textContent = '● Cloud Terhubung';
           renderInputRows();
           renderDashboard();
           renderRekapTable();
-          if (!silent) showToast(`Berhasil sinkronisasi (${inventoryData.length} baris).`);
+          if (!silent) {
+            showToast(`Cloud OK: ${cloudData.length} baris di Sheet (total tampil: ${inventoryData.length} baris).`);
+          }
         }
       } catch (err) {
         badge.textContent = '● Offline (Cache)';
