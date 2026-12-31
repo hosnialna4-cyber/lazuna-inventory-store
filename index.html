@@ -272,6 +272,7 @@
                   <th class="p-2.5 text-right">Stock In</th>
                   <th class="p-2.5 text-right">Stock Opname</th>
                   <th class="p-2.5 text-right font-bold text-red-700">Stock Out</th>
+                  <th class="p-2.5 text-center w-32">Aksi</th>
                 </tr>
               </thead>
               <tbody id="rekapBody" class="divide-y divide-slate-100"></tbody>
@@ -281,6 +282,37 @@
       </section>
 
     </main>
+  </div>
+
+  <!-- MODAL EDIT REKAP ITEM -->
+  <div id="editRekapModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-5 space-y-4">
+      <div class="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
+        <div>
+          <h3 class="font-bold text-slate-800 text-base">Edit Data Inventory</h3>
+          <p class="text-xs text-slate-500 mt-0.5"><span id="editRekapItemName" class="font-bold text-slate-700">-</span> • Tanggal: <span id="editRekapDateLabel" class="font-semibold">-</span></p>
+        </div>
+        <button type="button" onclick="closeEditRekapModal()" class="text-slate-400 hover:text-slate-700 font-bold text-lg leading-none">&times;</button>
+      </div>
+      <form onsubmit="saveEditRekapModal(event)" class="space-y-3">
+        <input type="hidden" id="editRekapItemNo" />
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Stock In (<span class="editRekapUom">-</span>)</label>
+          <input id="editRekapIn" type="number" step="any" min="0" placeholder="Kosongkan jika tidak ada Stock In"
+            class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold outline-none focus:ring-2 focus:ring-emerald-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Stock Opname (<span class="editRekapUom">-</span>)</label>
+          <input id="editRekapSo" type="number" step="any" min="0" placeholder="Kosongkan jika belum Stock Opname"
+            class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+        <p class="text-[11px] text-slate-400">Perubahan akan langsung memperbarui tampilan Rekap, Dashboard, dan dikirim ke Google Sheet.</p>
+        <div class="flex gap-2 justify-end pt-2">
+          <button type="button" onclick="closeEditRekapModal()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700">Batal</button>
+          <button type="submit" class="px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white">Simpan Perubahan</button>
+        </div>
+      </form>
+    </div>
   </div>
 
   <!-- TOAST -->
@@ -881,19 +913,141 @@
 
       tbody.innerHTML = filtered.map(it => {
         const awal = getStockAwal(tgl, it.no);
-        const sin = getStockIn(tgl, it.no);
+        const sinRaw = getQty(tgl, 'STOCK_IN', it.no);
+        const sin = sinRaw !== null ? sinRaw : 0;
         const so = getStockOpname(tgl, it.no);
         const sout = getStockOut(tgl, it.no);
+        const hasData = (sinRaw !== null || so !== null);
+        const aksiHtml = hasData
+          ? `<div class="flex items-center justify-center gap-1.5">
+               <button type="button" onclick="openEditRekapModal(${it.no})" class="bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 px-2 py-1 rounded-lg text-[10px] font-bold transition">Edit</button>
+               <button type="button" onclick="deleteRekapItem(${it.no})" class="bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 px-2 py-1 rounded-lg text-[10px] font-bold transition">Hapus</button>
+             </div>`
+          : `<span class="text-[10px] text-slate-300">-</span>`;
+
         return `<tr class="hover:bg-slate-50">
           <td class="p-2.5 text-center text-slate-500">${it.no}</td>
           <td class="p-2.5 font-semibold text-slate-800">${it.nama}</td>
           <td class="p-2.5 text-slate-600">${it.uomSo}</td>
           <td class="p-2.5 text-right">${fmtNum(awal)}</td>
-          <td class="p-2.5 text-right text-emerald-700 font-semibold">${fmtNum(sin)}</td>
+          <td class="p-2.5 text-right text-emerald-700 font-semibold">${sinRaw !== null ? fmtNum(sin) : '-'}</td>
           <td class="p-2.5 text-right text-blue-700 font-semibold">${so !== null ? fmtNum(so) : '-'}</td>
           <td class="p-2.5 text-right text-red-700 font-bold">${so !== null ? fmtNum(sout) : '-'}</td>
+          <td class="p-2.5 text-center whitespace-nowrap">${aksiHtml}</td>
         </tr>`;
       }).join('');
+    }
+
+    async function syncTypeForDateToCloud(tanggal, tipe) {
+      if (!SCRIPT_URL) return;
+      const normTanggal = normalizeDateStr(tanggal);
+      const normTipe = String(tipe || '').trim().toUpperCase();
+      const targetStore = currentRole === 'admin' ? (getActiveStoreFilter() === 'ALL' ? currentStore : getActiveStoreFilter()) : currentStore;
+      const entries = inventoryData.filter(r =>
+        normalizeDateStr(r.tanggal) === normTanggal &&
+        String(r.tipe || '').trim().toUpperCase() === normTipe &&
+        String(r.store || '').trim().toUpperCase() === String(targetStore || '').trim().toUpperCase()
+      );
+      if (!entries.length) return;
+      try {
+        await fetch(SCRIPT_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ store: targetStore, tanggal: normTanggal, tipe: normTipe, entries })
+        });
+      } catch (err) {
+        console.warn('Sync edit/hapus gagal ke cloud:', err);
+      }
+    }
+
+    function openEditRekapModal(itemNo) {
+      const tgl = document.getElementById('rekapDate').value;
+      const item = ITEMS.find(i => i.no === Number(itemNo));
+      if (!item || !tgl) return;
+
+      const sinVal = getQty(tgl, 'STOCK_IN', item.no);
+      const soVal = getQty(tgl, 'STOCK_OPNAME', item.no);
+
+      document.getElementById('editRekapItemNo').value = item.no;
+      document.getElementById('editRekapItemName').textContent = `${item.no}. ${item.nama}`;
+      document.getElementById('editRekapDateLabel').textContent = tgl;
+      document.querySelectorAll('.editRekapUom').forEach(el => el.textContent = item.uomSo);
+      document.getElementById('editRekapIn').value = sinVal !== null ? sinVal : '';
+      document.getElementById('editRekapSo').value = soVal !== null ? soVal : '';
+      document.getElementById('editRekapModal').classList.remove('hidden');
+    }
+
+    function closeEditRekapModal() {
+      document.getElementById('editRekapModal').classList.add('hidden');
+    }
+
+    async function saveEditRekapModal(e) {
+      e.preventDefault();
+      const tgl = normalizeDateStr(document.getElementById('rekapDate').value);
+      const itemNo = Number(document.getElementById('editRekapItemNo').value);
+      const item = ITEMS.find(i => i.no === itemNo);
+      if (!item || !tgl) return;
+
+      const rawIn = document.getElementById('editRekapIn').value;
+      const rawSo = document.getElementById('editRekapSo').value;
+      const targetStore = currentRole === 'admin' ? (getActiveStoreFilter() === 'ALL' ? currentStore : getActiveStoreFilter()) : currentStore;
+
+      // Update STOCK_IN
+      inventoryData = inventoryData.filter(r => !(normalizeDateStr(r.tanggal) === tgl && String(r.tipe || '').trim().toUpperCase() === 'STOCK_IN' && Number(r.itemNo) === itemNo));
+      if (rawIn !== '') {
+        const qtyStore = parseFloat(rawIn) || 0;
+        inventoryData.push({
+          store: targetStore, tanggal: tgl, tipe: 'STOCK_IN',
+          itemNo: item.no, itemNama: item.nama,
+          qtyStore, uomStore: item.uomSo, pembagi: item.pembagi,
+          qtyGudang: Number((qtyStore / item.pembagi).toFixed(4)), uomGudang: item.uomGudang
+        });
+      }
+
+      // Update STOCK_OPNAME
+      inventoryData = inventoryData.filter(r => !(normalizeDateStr(r.tanggal) === tgl && String(r.tipe || '').trim().toUpperCase() === 'STOCK_OPNAME' && Number(r.itemNo) === itemNo));
+      if (rawSo !== '') {
+        const qtyStore = parseFloat(rawSo) || 0;
+        inventoryData.push({
+          store: targetStore, tanggal: tgl, tipe: 'STOCK_OPNAME',
+          itemNo: item.no, itemNama: item.nama,
+          qtyStore, uomStore: item.uomSo, pembagi: item.pembagi,
+          qtyGudang: Number((qtyStore / item.pembagi).toFixed(4)), uomGudang: item.uomGudang
+        });
+      }
+
+      saveLocalCache();
+      closeEditRekapModal();
+      renderRekapTable();
+      renderInputRows();
+      renderDashboard();
+      showToast(`Perubahan "${item.nama}" disimpan.`);
+
+      await syncTypeForDateToCloud(tgl, 'STOCK_IN');
+      await syncTypeForDateToCloud(tgl, 'STOCK_OPNAME');
+    }
+
+    async function deleteRekapItem(itemNo) {
+      const tgl = normalizeDateStr(document.getElementById('rekapDate').value);
+      const item = ITEMS.find(i => i.no === Number(itemNo));
+      if (!item || !tgl) return;
+
+      if (!confirm(`Hapus data Stock In & Stock Opname untuk "${item.nama}" pada tanggal ${tgl}?`)) return;
+
+      inventoryData = inventoryData.filter(r => !(
+        normalizeDateStr(r.tanggal) === tgl &&
+        Number(r.itemNo) === Number(itemNo) &&
+        (String(r.tipe || '').trim().toUpperCase() === 'STOCK_IN' || String(r.tipe || '').trim().toUpperCase() === 'STOCK_OPNAME')
+      ));
+
+      saveLocalCache();
+      renderRekapTable();
+      renderInputRows();
+      renderDashboard();
+      showToast(`Data "${item.nama}" pada ${tgl} dihapus.`);
+
+      await syncTypeForDateToCloud(tgl, 'STOCK_IN');
+      await syncTypeForDateToCloud(tgl, 'STOCK_OPNAME');
     }
 
     function exportRekapCSV() {
