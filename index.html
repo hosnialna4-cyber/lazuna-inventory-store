@@ -105,7 +105,8 @@
               <input id="dashTo" type="date" onchange="renderDashboard()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white outline-none focus:ring-2 focus:ring-red-500" />
             </div>
             <div>
-              <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Item Bahan Baku (Default: Ayam)</label>
+              <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Cari &amp; Pilih Item Bahan Baku</label>
+              <input id="dashItemSearch" type="text" oninput="filterDashboardItems()" placeholder="Ketik untuk cari item..." class="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs bg-white outline-none focus:ring-2 focus:ring-red-500 mb-1.5" />
               <select id="dashItem" onchange="renderDashboard()" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white outline-none focus:ring-2 focus:ring-red-500"></select>
             </div>
           </div>
@@ -161,7 +162,7 @@
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 class="font-bold text-slate-800 text-sm sm:text-base">Grafik Line Dinamis: Stock Out, Stock Opname &amp; Stock In</h3>
-              <p class="text-[11px] text-slate-500">Sumbu X: Tanggal dalam satu bulan berjalan • Item aktif: <b id="chartItemTitle">AYAM POTONG</b></p>
+              <p class="text-[11px] text-slate-500">Sumbu X: Tanggal Transaksi dalam satu bulan berjalan • Item aktif: <b id="chartItemTitle">AYAM POTONG</b></p>
             </div>
           </div>
           <div class="relative w-full h-[300px] sm:h-[340px]">
@@ -284,15 +285,23 @@
     let draftValues = {}; // Cache input values by itemNo so searching never wipes typed numbers
     let lineChart = null;
 
+    function toLocalISO(d) {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
     function todayISO() {
-      const d = new Date();
-      return d.toISOString().slice(0, 10);
+      return toLocalISO(new Date());
     }
 
     function prevDateISO(dateStr) {
-      const d = new Date(dateStr + 'T00:00:00');
+      const parts = normalizeDateStr(dateStr).split('-');
+      if (parts.length !== 3) return dateStr;
+      const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
       d.setDate(d.getDate() - 1);
-      return d.toISOString().slice(0, 10);
+      return toLocalISO(d);
     }
 
     function showToast(msg, isError = false) {
@@ -421,9 +430,49 @@
       if (tab === 'rekap') renderRekapTable();
     }
 
+    // ================== HELPER: NORMALISASI & FILTER ITEM DASHBOARD ==================
+    function normalizeDateStr(d) {
+      if (!d) return '';
+      const s = String(d).trim();
+      return s.includes('T') ? s.slice(0, 10) : s.slice(0, 10);
+    }
+
+    function filterDashboardItems() {
+      const q = (document.getElementById('dashItemSearch').value || '').toLowerCase().trim();
+      const dashSel = document.getElementById('dashItem');
+      const currentVal = dashSel.value;
+      const filtered = ITEMS.filter(it => !q || it.nama.toLowerCase().includes(q) || String(it.no).includes(q));
+      dashSel.innerHTML = '';
+      if (!filtered.length) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = '-- Item tidak ditemukan --';
+        dashSel.appendChild(opt);
+        return;
+      }
+      filtered.forEach(it => {
+        const opt = document.createElement('option');
+        opt.value = it.no;
+        opt.textContent = `${it.no}. ${it.nama} (${it.uomSo})`;
+        dashSel.appendChild(opt);
+      });
+      if (filtered.some(it => String(it.no) === String(currentVal))) {
+        dashSel.value = currentVal;
+      } else {
+        dashSel.value = filtered[0].no;
+      }
+      renderDashboard();
+    }
+
     // ================== HELPER: STOCK AWAL, IN, OPNAME, OUT ==================
     function getQty(dateStr, tipe, itemNo) {
-      const found = inventoryData.find(r => r.tanggal === dateStr && r.tipe === tipe && Number(r.itemNo) === Number(itemNo));
+      const targetDate = normalizeDateStr(dateStr);
+      const targetTipe = String(tipe || '').trim().toUpperCase();
+      const found = inventoryData.find(r =>
+        normalizeDateStr(r.tanggal) === targetDate &&
+        String(r.tipe || '').trim().toUpperCase() === targetTipe &&
+        Number(r.itemNo) === Number(itemNo)
+      );
       return found ? Number(found.qtyStore) : null;
     }
 
@@ -560,9 +609,10 @@
 
       if (!entries.length) return showToast('Tidak ada data yang diisi untuk disimpan.', true);
 
-      // Update local state (Upsert for Store + Date + Type)
-      inventoryData = inventoryData.filter(r => !(r.tanggal === tanggal && r.tipe === tipe));
-      inventoryData.push(...entries);
+      // Update local state (Upsert seragam berdasarkan Tanggal Transaksi + Tipe)
+      const normTanggal = normalizeDateStr(tanggal);
+      inventoryData = inventoryData.filter(r => !(normalizeDateStr(r.tanggal) === normTanggal && String(r.tipe || '').trim().toUpperCase() === tipe));
+      inventoryData.push(...entries.map(en => ({ ...en, tanggal: normTanggal })));
       saveLocalCache();
 
       const btn = document.getElementById('btnSaveInventory');
@@ -588,6 +638,15 @@
 
       btn.disabled = false;
       btn.textContent = '💾 Simpan Data Inventory';
+      // Seragamkan filter Dashboard & Rekap ke Tanggal Transaksi yang baru diinput
+      const dashFromEl = document.getElementById('dashFrom');
+      const dashToEl = document.getElementById('dashTo');
+      if (dashFromEl && dashToEl) {
+        if (!dashFromEl.value || normTanggal < dashFromEl.value) dashFromEl.value = normTanggal;
+        if (!dashToEl.value || normTanggal > dashToEl.value) dashToEl.value = normTanggal;
+      }
+      const rekapDateEl = document.getElementById('rekapDate');
+      if (rekapDateEl) rekapDateEl.value = normTanggal;
       renderDashboard();
       renderRekapTable();
     }
@@ -627,13 +686,15 @@
       document.getElementById('kpiInUnit').textContent = item.uomSo;
       document.getElementById('chartItemTitle').textContent = item.nama;
 
-      // Range dates from -> to for KPI
+      // Range dates from -> to for KPI (berdasarkan Tanggal Transaksi lokal, bebas selisih zona waktu)
       const datesRange = [];
       if (from && to && from <= to) {
-        const cur = new Date(from + 'T00:00:00');
-        const end = new Date(to + 'T00:00:00');
+        const [fy, fm, fd] = from.split('-').map(Number);
+        const [ty, tm, td] = to.split('-').map(Number);
+        const cur = new Date(fy, fm - 1, fd);
+        const end = new Date(ty, tm - 1, td);
         while (cur <= end) {
-          datesRange.push(cur.toISOString().slice(0, 10));
+          datesRange.push(toLocalISO(cur));
           cur.setDate(cur.getDate() + 1);
         }
       }
