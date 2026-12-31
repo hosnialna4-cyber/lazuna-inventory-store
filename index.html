@@ -482,7 +482,7 @@
         const json = await res.json();
 
         if (json.status === 'ok' && Array.isArray(json.data)) {
-          // Normalisasi data dari Cloud
+          // 100% mengikuti Google Sheet sebagai satu-satunya sumber kebenaran (Source of Truth)
           const cloudData = json.data
             .filter(r => r && r.itemNo)
             .map(r => ({
@@ -496,24 +496,18 @@
               qtyGudang: Number(r.qtyGudang) || 0
             }));
 
-          // Gabungkan (Merge) dengan cache lokal agar inputan yang belum masuk Cloud tidak hilang
-          const keyOf = (r) => `${String(r.store || '').trim().toUpperCase()}|${normalizeDateStr(r.tanggal)}|${String(r.tipe || '').trim().toUpperCase()}|${Number(r.itemNo)}`;
-          const mergedMap = new Map();
-          inventoryData.forEach(r => mergedMap.set(keyOf(r), r));
-          cloudData.forEach(r => mergedMap.set(keyOf(r), r));
-
-          if (cloudData.length > 0 || inventoryData.length === 0) {
-            inventoryData = Array.from(mergedMap.values());
-            saveLocalCache();
-          }
+          inventoryData = cloudData;
+          saveLocalCache();
 
           badge.textContent = '● Cloud Terhubung';
           renderInputRows();
           renderDashboard();
           renderRekapTable();
           if (!silent) {
-            showToast(`Cloud OK: ${cloudData.length} baris di Sheet (total tampil: ${inventoryData.length} baris).`);
+            showToast(`Cloud OK: ${cloudData.length} baris (100% sesuai Google Sheet).`);
           }
+        } else {
+          throw new Error(json.message || 'Respon server tidak valid');
         }
       } catch (err) {
         badge.textContent = '● Offline (Cache)';
